@@ -2,6 +2,8 @@
 
 Prepared September 5, 2026 for an owner working remotely from a phone with Codex on Windows.
 
+The hosting observations below describe the original proof of concept. The December 4 expansion was verified with local fictional data. Migration 002 adds shared identities and households. The app supports a staged rollout against schema version 1. Use the version 2 backup tools as soon as the new migration is applied. [Current assessment](docs/CURRENT_STATE.md) · [Migration and recovery](docs/ARCHITECTURE.md#migration-recovery-and-release)
+
 **Current addresses:** **https://art-class-checkin-poc.vercel.app** is the configured Hobby proof-of-concept address; hosted API checks and all twelve phone/tablet browser checks passed. It uses the active, separate cloud demo database and fictional roles. `https://art-checkin.differancelabs.com` remains proposed, not live. Local Windows testing remains `http://localhost:5173`; a phone cannot use the Windows localhost address.
 
 The code, account logins, separate cloud database and test migrations are already completed. The Vercel project and its preview variables are configured. The steps below document the setup for reproduction; do not repeat account login, database creation or migrations for this prepared preview.
@@ -100,7 +102,7 @@ npm.cmd run db:migrate
 Remove-Item Env:ART_ENV_FILE
 ```
 
-The private file must specify `ART_APP_MODE=demo`. The script refuses a new demo if the public schema contains existing user tables. It applies `supabase/fixtures/demo_access.sql`, `supabase/migrations/001_art_checkin.sql`, and fictional seeds, records migration checksums, and writes the database identity back into the same private file. Copy the identity securely into this app's matching Preview variables. A health request must report `ok: true` before testing.
+The private file must specify `ART_APP_MODE=demo`. The script refuses a new demo if the public schema contains existing user tables. On a new demo it installs the access fixture, applies the app-relative SQL migrations in order and seeds fictional records. On an existing demo it checks the target identity and migration ledger before applying pending migrations. It saves the database identity in the same private environment file. Copy the identity securely into this app's matching Preview variables. A health request must report `ok: true` before testing.
 
 **Completed on the cloud test project only:** `supabase/fixtures/demo_access.sql`, `supabase/migrations/001_art_checkin.sql`, fictional seeds and migration identity/ledger. Certificate-verified TLS uses the session pooler on port 5432. The private configuration points to `tmp/supabase-production-ca.pem`, containing the production roots from the [official CLI 2021 certificate](https://github.com/supabase/cli/blob/v2.116.0/apps/cli-go/internal/gen/types/templates/prod-ca-2021.crt) and [2025 certificate](https://github.com/supabase/cli/blob/v2.116.0/apps/cli-go/internal/gen/types/templates/prod-ca-2025.crt). No system-wide trust settings were changed. Obtain current certificates from Supabase's database settings if rebuilding this private tooling setup.
 
@@ -195,6 +197,7 @@ The concrete migration package is:
 | --- | --- |
 | Repository `supabase/migrations/002_art_class_launcher.sql` | Inserts one inactive art launcher catalog row, no grants or existing app updates |
 | App `supabase/migrations/001_art_checkin.sql` | Adds private app tables, append-only event protection, transactional API functions, RLS/grants, and private photo bucket |
+| App `supabase/migrations/002_studio_customers.sql` | Adds stable person IDs, explicit households and guarded staff functions. Existing class and pickup records supply their original data. |
 | App migration tooling | Records immutable migration checksums and stamps the new environment live with a unique UUID |
 
 The root [AGENTS.md](../../AGENTS.md), “Database Changes,” requires: **“Create a migration file. Explain the change. Wait for approval before applying.”** Approval must specifically cover these prepared production changes. No such production migration has been applied. A `--approved-production` command flag is an execution guard, not permission to bypass that instruction.

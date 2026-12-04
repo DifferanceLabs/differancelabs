@@ -1,5 +1,13 @@
 # Art Class Check-In
 
+## Artisan Hollow Studio Platform
+
+The December 2026 expansion starts with **Studio Desk → Customers**. On schema version 2, staff can find a person by name or phone. App administrators can add an individual customer or select people across searches and create a household. Continue using **Today** for arrivals and physical handoffs and **Students** for child-specific pickup permissions.
+
+The [master product specification](docs/ARTISAN_HOLLOW_VISION.md) contains the complete studio brief. The [current-state assessment](docs/CURRENT_STATE.md) records what works and where the gaps are. The [architecture and data model](docs/ARCHITECTURE.md) covers the identity migration and recovery. The [implementation roadmap](docs/IMPLEMENTATION_ROADMAP.md) gives dependencies, acceptance tests and the next increment.
+
+## Original class check-in application
+
 A staff-operated, online-first Home Screen web app for elementary art classes. It runs independently of the Differance Labs static site. Parents need no account or device. Square and Venmo remain separate; Paid is a manual confirmation for one student in one dated session.
 
 **Delivery status:** implemented and verified locally and against a separate cloud Supabase demo with sixteen fictional students. The owner requested a Hobby proof of concept. The separate Git-connected Vercel project **art-class-checkin-poc** is configured; hosted API checks and all twelve phone/tablet browser checks passed at **https://art-class-checkin-poc.vercel.app**. No live student service is deployed. See [PROOF-OF-CONCEPT.md](PROOF-OF-CONCEPT.md) for its scope and [TEST-AND-DEPLOY.md](TEST-AND-DEPLOY.md) for testing and later live setup. Use fictional records only.
@@ -31,7 +39,7 @@ Use `npm.cmd run demo:reset` to reset only this local fictional schema. It verif
 
 | Area | Choice / boundary |
 | --- | --- |
-| Front end | React + TypeScript + Vite; Today, Students, Classes, History. No root framework migration. |
+| Front end | React, TypeScript and Vite. Today, Students, Classes and History run on both schema versions. Customers is available on version 2. |
 | Server | Hono with Node function adapters for Vercel and Netlify, also runnable using `server/dev.ts`. Every private operation reaches PostgreSQL authorization. |
 | Deployment | Separate **art-class-checkin-poc** Vercel project, same Git repository, app root `projects/art-class-checkin`; `feat/art-class-checkin` Preview only. The main site stays separate. Netlify is an optional later alternative. |
 | Live database | Proposed: the existing portal Supabase project, private `art_checkin` schema and private `art-checkin-photos` bucket. Tables, events, sessions, idempotency records and print snapshots belong only to this app. |

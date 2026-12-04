@@ -1,5 +1,6 @@
 import { test, expect, Page } from "@playwright/test";
 import { localInput } from "../../src/time";
+import { randomUUID } from "node:crypto";
 async function login(page: Page, role = "staff") {
   await page.goto("/");
   await page
@@ -45,6 +46,115 @@ async function newRoster(page: Page) {
       .inputValue(),
   };
 }
+
+test("staff find customers and administrators create households independently of pickup", async ({
+  page,
+  browser,
+}) => {
+  await login(page, "admin");
+  await page.getByRole("button", { name: "Customers", exact: true }).click();
+  const query = page.getByLabel("Search by name or phone");
+  const submit = page.getByRole("button", { name: "Search customers" });
+  const visitor = "Fictional visitor " + randomUUID().slice(0, 8);
+  const household = visitor + " household";
+  await page.getByText("Add a customer", { exact: true }).click();
+  await page.getByLabel("Customer name").fill(visitor);
+  await page.getByLabel("Phone (optional)").fill("615-555-0177");
+  await page
+    .getByRole("button", { name: "Create customer", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Select " + visitor + " for household" })
+    .click();
+  await query.fill("Amelia Brooks");
+  await submit.click();
+  await page
+    .getByRole("button", { name: "Select Amelia Brooks for household" })
+    .click();
+  await page.getByLabel("Household name").fill(household);
+  await page
+    .getByRole("button", { name: "Create household", exact: true })
+    .click();
+  const matches = page.getByRole("list", { name: "Matching customers" });
+  await expect(matches).toContainText(household);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Customers", exact: true }),
+  ).toBeVisible();
+  await expect(query).toBeEmpty();
+  await expect(matches).toHaveCount(0);
+  for (const colorScheme of ["light", "dark", null] as const) {
+    await page.emulateMedia({ colorScheme });
+    const contrast = await query.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const luminance = (rgb: string) => {
+        const [r, g, b] = rgb
+          .match(/[\d.]+/g)!
+          .slice(0, 3)
+          .map(Number)
+          .map((v) => v / 255)
+          .map((v) =>
+            v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+          );
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const values = [
+        luminance(style.color),
+        luminance(style.backgroundColor),
+      ].sort((a, b) => b - a);
+      return (values[0] + 0.05) / (values[1] + 0.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await page.getByLabel("Account and app settings").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(
+    page.getByRole("button", { name: "Enter demo as staff", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Enter demo as staff", exact: true })
+    .click();
+  await expect(query).toBeEmpty();
+  await query.fill(visitor);
+  await submit.click();
+  await expect(matches).toContainText(household);
+  await expect(page.getByText("Add a customer", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("button", { name: /Select .* for household/ }),
+  ).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe("/customers");
+  expect(new URL(page.url()).search).toBe("");
+  // Exercise the client during a staged rollout, before the database advertises v2.
+  const oldSchema = await browser.newContext({
+    storageState: await page.context().storageState(),
+    serviceWorkers: "block",
+  });
+  try {
+    const desk = await oldSchema.newPage();
+    await oldSchema.route("**/api/session", async (route) => {
+      const response = await route.fetch();
+      const session = await response.json();
+      session.settings.schema_version = 1;
+      await route.fulfill({ response, json: session });
+    });
+    await desk.goto(page.url());
+    await expect(
+      desk.getByRole("heading", { name: "Today at the studio" }),
+    ).toBeVisible();
+    await expect(
+      desk.getByRole("button", { name: "Customers", exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    await oldSchema.close();
+  }
+});
 test("phone/tablet handoff, payment, second device, reload and paper print", async ({
   page,
   browser,

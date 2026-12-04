@@ -31,6 +31,12 @@ const paper = {
   status: z.enum(["Expected", "Absent", "Present", "Released"]).optional(),
 };
 export const changes: Record<string, z.ZodType> = {
+  "customer.create": z
+    .object({ name, phone: z.string().trim().max(60) })
+    .strict(),
+  "household.create": z
+    .object({ name, personIds: z.array(id).min(1).max(50) })
+    .strict(),
   "student.save": z
     .object({
       ...base,
@@ -116,6 +122,9 @@ export const changeEnvelope = z
     action: z.string(),
     input: z.record(z.string(), z.unknown()),
   })
+  .strict();
+export const customerSearch = z
+  .object({ query: z.string().trim().min(1).max(100) })
   .strict();
 export const historyQuery = z
   .object({

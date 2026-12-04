@@ -14,7 +14,12 @@ import {
   localCookie,
 } from "./auth.js";
 import { database, rpc, assertEnvironment, ApiError } from "./db.js";
-import { changes, changeEnvelope, historyQuery } from "./validation.js";
+import {
+  changes,
+  changeEnvelope,
+  customerSearch,
+  historyQuery,
+} from "./validation.js";
 import { backupPdf, historyCsv } from "./reports.js";
 import type {
   Bootstrap,
@@ -265,6 +270,16 @@ app.get("/api/audit", async (c) =>
     }),
   ),
 );
+// Keep staff search terms out of browser history and request URLs.
+app.post("/api/customers/search", async (c) => {
+  const { query } = customerSearch.parse(await c.req.json());
+  return c.json(
+    await rpc("art_customer_search", {
+      p_session: c.get("session"),
+      p_query: query,
+    }),
+  );
+});
 app.post("/api/changes", async (c) => {
   if (Number(c.req.header("content-length") || 0) > 100000)
     throw new ApiError(413, "This request is too large.");
@@ -272,12 +287,17 @@ app.post("/api/changes", async (c) => {
   if (!changes[body.action]) throw new ApiError(422, "Unknown change.");
   const input = changes[body.action].parse(body.input);
   return c.json(
-    await rpc("art_write", {
-      p_session: c.get("session"),
-      p_operation: body.operationId,
-      p_action: body.action,
-      p_input: input,
-    }),
+    await rpc(
+      body.action === "customer.create" || body.action === "household.create"
+        ? "art_studio_write"
+        : "art_write",
+      {
+        p_session: c.get("session"),
+        p_operation: body.operationId,
+        p_action: body.action,
+        p_input: input,
+      },
+    ),
   );
 });
 app.get("/api/backups/:id/:kind", async (c) => {

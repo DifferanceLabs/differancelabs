@@ -11,6 +11,7 @@ import {
 } from "./api";
 import { Field, Empty, StatusLabel } from "./components";
 import { Forms, type ModalSpec } from "./forms";
+import { Customers } from "./Customers";
 import { businessDate, displayTime, clockTime } from "./time";
 import type {
   Bootstrap,
@@ -26,7 +27,7 @@ declare global {
   }
 }
 declare const __BUILD_VERSION__: string;
-const tabs = ["Today", "Students", "Classes", "History"] as const;
+const tabs = ["Today", "Students", "Classes", "History", "Customers"] as const;
 type Tab = (typeof tabs)[number];
 export default function App() {
   const [data, setData] = useState<Bootstrap | null>(null),
@@ -309,6 +310,8 @@ export default function App() {
     } catch {}
   };
   const admin = data?.user.role === "admin";
+  const customersAvailable = (data?.settings.schema_version ?? 0) >= 2;
+  const activeTab = tab === "Customers" && !customersAvailable ? "Today" : tab;
   const zone =
     snapshot?.session.snapshot.timezone ||
     data?.settings.timezone ||
@@ -330,7 +333,9 @@ export default function App() {
         <div className="brand">
           <img src="/icons/icon-192.png" alt="" />
           <div>
-            <span className="eyebrow">ART STUDIO</span>
+            <span className="eyebrow">
+              {data ? "STUDIO DESK" : "ART STUDIO"}
+            </span>
             <h1>{data?.settings.business_name || "Art Class Check-In"}</h1>
           </div>
         </div>
@@ -373,16 +378,18 @@ export default function App() {
       </header>
       {data && (
         <nav className="main-nav" aria-label="Primary navigation">
-          {tabs.map((t) => (
-            <button
-              key={t}
-              className={t === tab ? "active" : ""}
-              aria-current={t === tab ? "page" : undefined}
-              onClick={() => navigate(t)}
-            >
-              {t}
-            </button>
-          ))}
+          {tabs
+            .filter((t) => t !== "Customers" || customersAvailable)
+            .map((t) => (
+              <button
+                key={t}
+                className={t === activeTab ? "active" : ""}
+                aria-current={t === activeTab ? "page" : undefined}
+                onClick={() => navigate(t)}
+              >
+                {t}
+              </button>
+            ))}
         </nav>
       )}
       <main>
@@ -506,7 +513,16 @@ export default function App() {
           </section>
         ) : (
           <>
-            {tab === "Today" && (
+            {activeTab === "Customers" && (
+              <Customers
+                key={data.user.email + data.user.role}
+                admin={admin}
+                disabled={offline || pending.length > 0}
+                save={save}
+                onError={handleError}
+              />
+            )}
+            {activeTab === "Today" && (
               <>
                 <section className="page-heading">
                   <div>

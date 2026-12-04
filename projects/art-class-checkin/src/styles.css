@@ -173,6 +173,7 @@ small {
 }
 .main-nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 0 42px 20px;
   border-bottom: 1px solid var(--border);
@@ -628,6 +629,37 @@ dd {
 .staff-row span {
   overflow-wrap: anywhere;
   min-width: 0;
+}
+.customer-search {
+  display: flex;
+  align-items: start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.customer-search .field {
+  flex: 1 1 17rem;
+  max-width: 32rem;
+}
+.customer-search button {
+  align-self: center;
+}
+.customer-list {
+  list-style: none;
+  padding: 0;
+  max-width: 48rem;
+}
+.customer-editor {
+  max-width: 36rem;
+  margin: 20px 0;
+  overflow-wrap: anywhere;
+}
+.customer-editor summary {
+  cursor: pointer;
+  padding-block: 12px;
+  font-weight: 650;
+}
+.customer-editor p {
+  margin: 12px 0;
 }
 .section-gap {
   margin-top: 44px;
