@@ -1,6 +1,18 @@
 export type Role = "staff" | "admin";
 export type Status = "Expected" | "Present" | "Released" | "Absent";
 export type Verification = "Known to staff" | "Photo ID checked";
+export interface StudioPerson {
+  id: string;
+  name: string;
+  phone: string | null;
+  student: boolean;
+  pickupContact: boolean;
+  households: string[];
+}
+export interface CustomerSearchResult {
+  people: StudioPerson[];
+  hasMore: boolean;
+}
 export interface StudentData {
   name: string;
   guardianName: string;

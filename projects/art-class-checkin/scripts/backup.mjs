@@ -12,20 +12,8 @@ import {
 } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { loadEnvironment, connectionOptions } from "./tool-env.mjs";
+import { recordTables } from "./archive-tables.mjs";
 loadEnvironment();
-const tables = [
-  "environment",
-  "students",
-  "adults",
-  "permissions",
-  "classes",
-  "class_sessions",
-  "roster",
-  "events",
-  "operations",
-  "backups",
-  "schema_migrations",
-];
 let db;
 try {
   const pass = process.env.ART_BACKUP_PASSPHRASE;
@@ -43,6 +31,11 @@ try {
   )
     throw new Error("Database identity mismatch.");
   const data = {};
+  const tables = [
+    "environment",
+    ...recordTables(env.schema_version),
+    "schema_migrations",
+  ];
   for (const table of tables)
     data[table] = (
       await db.query('select * from art_checkin."' + table + '"')
@@ -90,13 +83,25 @@ try {
       base64: Buffer.from(await blob.arrayBuffer()).toString("base64"),
     });
   }
-  const migrations = readdirSync("supabase/migrations")
-    .filter((n) => n.endsWith(".sql"))
-    .sort()
-    .map((name) => ({
-      name,
-      sql: readFileSync("supabase/migrations/" + name, "utf8"),
-    }));
+  const files = new Set(
+    readdirSync("supabase/migrations").filter((n) => n.endsWith(".sql")),
+  );
+  const migrations = data.schema_migrations
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(({ name, checksum }) => {
+      if (!files.has(name))
+        throw new Error("An applied migration is missing from this checkout.");
+      const sql = readFileSync("supabase/migrations/" + name, "utf8");
+      if (
+        createHash("sha256")
+          .update(sql.replaceAll("\r\n", "\n"))
+          .digest("hex") !== checksum
+      )
+        throw new Error(
+          "The checkout does not match the applied migration ledger.",
+        );
+      return { name, sql };
+    });
   const archive = {
     format: 1,
     createdAt: new Date().toISOString(),

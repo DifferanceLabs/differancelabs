@@ -8,6 +8,11 @@ export async function seedDemo(db) {
   await db.query("begin");
   try {
     // Schema-scoped reset, never a project reset or production cleanup.
+    if (env.schema_version >= 2) {
+      await db.query(
+        "truncate art_checkin.household_members,art_checkin.households",
+      );
+    }
     await db.query(
       "truncate art_checkin.events,art_checkin.operations,art_checkin.backups,art_checkin.roster,art_checkin.class_sessions,art_checkin.permissions,art_checkin.classes,art_checkin.students,art_checkin.adults restart identity cascade",
     );

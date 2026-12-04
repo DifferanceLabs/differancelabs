@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { readFileSync } from "node:fs";
 import { scryptSync, createDecipheriv } from "node:crypto";
 import { gunzipSync } from "node:zlib";
+import { recordTables } from "./archive-tables.mjs";
 import {
   loadEnvironment,
   connectionOptions,
@@ -33,8 +34,9 @@ try {
       Buffer.concat([decipher.update(bytes.subarray(52)), decipher.final()]),
     ).toString(),
   );
-  if (archive.format !== 1 || archive.schemaVersion !== 1)
+  if (archive.format !== 1)
     throw new Error("Use the compatible app version to restore this archive.");
+  const sourceTables = recordTables(archive.schemaVersion);
   db = new pg.Client(connectionOptions());
   await db.connect();
   if (
@@ -56,17 +58,18 @@ try {
     throw new Error(
       "Recovery uses locked live-mode authentication; demo login is forbidden for restored records.",
     );
-  for (const t of [
-    "students",
-    "events",
-    "adults",
-    "permissions",
-    "classes",
-    "class_sessions",
-    "roster",
-    "operations",
-    "backups",
-  ]) {
+  if (archive.schemaVersion > env.schema_version)
+    throw new Error(
+      "Apply the matching migrations to the empty recovery database first.",
+    );
+  const targetTables = recordTables(env.schema_version);
+  await db.query("begin");
+  await db.query(
+    "lock table " +
+      targetTables.map((t) => 'art_checkin."' + t + '"').join(",") +
+      " in exclusive mode",
+  );
+  for (const t of targetTables) {
     if (
       (await db.query('select count(*)::int n from art_checkin."' + t + '"'))
         .rows[0].n
@@ -90,19 +93,8 @@ try {
         "Photo recovery failed; fix the private storage project before retrying.",
       );
   }
-  await db.query("begin");
   try {
-    for (const t of [
-      "students",
-      "adults",
-      "permissions",
-      "classes",
-      "class_sessions",
-      "roster",
-      "events",
-      "operations",
-      "backups",
-    ]) {
+    for (const t of sourceTables) {
       for (const row of archive.data[t]) {
         const keys = Object.keys(row),
           values = keys.map((k) =>

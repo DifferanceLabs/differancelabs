@@ -28,7 +28,7 @@
   status = 200
   force = true
 
-# Only the four client views need an HTML fallback. Keep assets and errors
+# Only client views need an HTML fallback. Keep assets and errors
 # out of a catch-all rewrite, including in Netlify's Windows emulator.
 [[redirects]]
   from = "/today"
@@ -47,6 +47,11 @@
   force = true
 [[redirects]]
   from = "/history"
+  to = "/index.html"
+  status = 200
+  force = true
+[[redirects]]
+  from = "/customers"
   to = "/index.html"
   status = 200
   force = true

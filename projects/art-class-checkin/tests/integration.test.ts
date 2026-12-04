@@ -7,7 +7,12 @@ import sharp from "sharp";
 import { app } from "../server/app";
 import vercelHandler from "../api/index";
 import { hash, localCookie } from "../server/auth";
-import type { Bootstrap, Snapshot, RosterRow } from "../src/types";
+import type {
+  Bootstrap,
+  Snapshot,
+  RosterRow,
+  StudioPerson,
+} from "../src/types";
 Object.assign(process.env, parseEnv(readFileSync(".env.local", "utf8")));
 const db = new pg.Client({
   connectionString: process.env.ART_MIGRATION_DATABASE_URL,
@@ -199,7 +204,24 @@ describe("Real PostgreSQL + HTTP authorization and handoffs", () => {
     );
     await change(staff, "attendance.checkin", { id: r.id, version: 0 });
     r = await row();
-    const wrong = data.permissions.find((x) => x.student_id !== r.student_id)!;
+    const wrong = data.permissions.find(
+      (x) =>
+        !data.permissions.some(
+          (own) =>
+            own.student_id === r.student_id && own.adult_id === x.adult_id,
+        ),
+    )!;
+    const members = (
+      await db.query(
+        "select id from art_checkin.people where student_id=$1 or adult_id=$2",
+        [r.student_id, wrong.adult_id],
+      )
+    ).rows;
+    expect(members).toHaveLength(2);
+    await change(admin, "household.create", {
+      name: "Fictional shared household",
+      personIds: members.map((m) => m.id),
+    });
     await change(
       staff,
       "attendance.release",
@@ -241,6 +263,148 @@ describe("Real PostgreSQL + HTTP authorization and handoffs", () => {
       relationship: p.relationship,
       note: "Fictional test permission restored after checking parent contact.",
     });
+  });
+  it("returns limited desk profiles and keeps the directory behind current staff grants", async () => {
+    const path = "/api/customers/search";
+    expect(
+      (await req(path, undefined, { query: "Brooks" })).response.status,
+    ).toBe(401);
+    expect(
+      (await req(path, { ...staff, csrf: "" }, { query: "Brooks" })).response
+        .status,
+    ).toBe(403);
+    expect((await req(path, staff, { query: "  " })).response.status).toBe(422);
+    const response = await req(path, staff, { query: "bROoks" });
+    expect(response.response.headers.get("cache-control")).toContain(
+      "no-store",
+    );
+    const student = response.value.people.find(
+      (p: StudioPerson) => p.name === "Amelia Brooks",
+    );
+    expect(student).toEqual({
+      id: expect.any(String),
+      name: "Amelia Brooks",
+      phone: null,
+      households: expect.any(Array),
+      student: true,
+      pickupContact: false,
+    });
+    expect(
+      (await req(path, staff, { query: "6155550100" })).value.people,
+    ).toContainEqual(
+      expect.objectContaining({ name: "Jamie Brooks", pickupContact: true }),
+    );
+    expect((await req(path, staff, { query: "%%" })).value.people).toEqual([]);
+    const prefix = "Fictional group " + randomUUID();
+    await db.query(
+      "insert into art_checkin.people(display_name) select $1::text || n from generate_series(1,26) n",
+      [prefix],
+    );
+    const limited = (await req(path, staff, { query: prefix })).value;
+    expect(limited.hasMore).toBe(true);
+    expect(limited.people).toHaveLength(25);
+    const privileges = await db.query(`
+      select r.relrowsecurity, has_table_privilege(role_name, r.oid, 'SELECT,INSERT,UPDATE,DELETE') as direct
+      from pg_class r cross join unnest(array['anon','authenticated','service_role']) role_name
+      where r.relnamespace='art_checkin'::regnamespace and r.relname in ('people','households','household_members')
+    `);
+    expect(privileges.rows).toHaveLength(9);
+    for (const row of privileges.rows)
+      expect(row).toEqual({ relrowsecurity: true, direct: false });
+    for (const fn of [
+      "public.art_customer_search(text,text)",
+      "public.art_studio_write(text,uuid,text,jsonb)",
+    ]) {
+      const allowed = (
+        await db.query(
+          "select has_function_privilege('anon',$1,'EXECUTE') as anon, has_function_privilege('authenticated',$1,'EXECUTE') as customer, has_function_privilege('service_role',$1,'EXECUTE') as server",
+          [fn],
+        )
+      ).rows[0];
+      expect(allowed).toEqual({ anon: false, customer: false, server: true });
+    }
+  });
+  it("creates independent customers and explicit households atomically and once per operation", async () => {
+    const path = "/api/customers/search";
+    const lookup = (query: string) => req(path, staff, { query });
+    const input = {
+      name: "Fictional visitor " + randomUUID(),
+      phone: "(615) 555-0137",
+    };
+    await change(staff, "customer.create", input, 403);
+    const operation = randomUUID();
+    const [a, b] = await Promise.all([
+      change(admin, "customer.create", input, 200, operation),
+      change(admin, "customer.create", input, 200, operation),
+    ]);
+    expect(a).toEqual(b);
+    expect((await lookup(input.name)).value.people).toEqual([
+      {
+        id: a.id,
+        name: input.name,
+        phone: input.phone,
+        student: false,
+        pickupContact: false,
+        households: [],
+      },
+    ]);
+    await change(
+      admin,
+      "customer.create",
+      { ...input, phone: "" },
+      409,
+      operation,
+    );
+    const student = (await lookup("Amelia Brooks")).value
+      .people[0] as StudioPerson;
+    const household = {
+      name: "Fictional studio household",
+      personIds: [student.id, a.id],
+    };
+    await change(staff, "household.create", household, 403);
+    const rejected = randomUUID();
+    await change(
+      admin,
+      "household.create",
+      { ...household, personIds: [student.id, randomUUID()] },
+      422,
+      rejected,
+    );
+    expect((await req("/api/operations/" + rejected, admin)).value).toEqual({
+      pending: true,
+    });
+    const householdId = randomUUID();
+    const one = await change(
+      admin,
+      "household.create",
+      household,
+      200,
+      householdId,
+    );
+    expect(
+      await change(admin, "household.create", household, 200, householdId),
+    ).toEqual(one);
+    expect((await lookup(input.name)).value.people[0].households).toEqual([
+      household.name,
+    ]);
+    expect(
+      (
+        await db.query(
+          "select person_id from art_checkin.household_members where household_id=$1",
+          [one.id],
+        )
+      ).rows
+        .map((m) => m.person_id)
+        .sort(),
+    ).toEqual([...household.personIds].sort());
+    expect(
+      (
+        await db.query(
+          "select actor,kind from art_checkin.events where operation_id=$1",
+          [householdId],
+        )
+      ).rows,
+    ).toEqual([{ actor: "admin@art-demo.invalid", kind: "household.create" }]);
   });
   it("commits exactly one concurrent release and resolves timed-out duplicate requests", async () => {
     const r = await row(),
@@ -481,6 +645,10 @@ describe("Real PostgreSQL + HTTP authorization and handoffs", () => {
         "/api/photos/" + data.adults[0].id,
       ])
         expect((await req(path, staff)).response.status).toBe(403);
+      expect(
+        (await req("/api/customers/search", staff, { query: "Brooks" }))
+          .response.status,
+      ).toBe(403);
     } finally {
       await db.query(
         "insert into public.app_grants(user_email,app_slug,role) values('staff@art-demo.invalid','art-class-checkin','staff')",

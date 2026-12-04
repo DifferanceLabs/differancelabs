@@ -1,6 +1,7 @@
 tests/
 backups/
 scripts/backup.mjs
+scripts/archive-tables.mjs
 scripts/restore.mjs
 scripts/migrate.mjs
 scripts/migration-lib.mjs
@@ -8,6 +9,7 @@ scripts/local-demo.mjs
 scripts/demo-seed.mjs
 scripts/tool-env.mjs
 supabase/
+docs/
 *.md
 test-results/
 playwright-report/
